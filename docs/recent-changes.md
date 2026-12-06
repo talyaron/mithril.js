@@ -1,4 +1,27 @@
 
+# Release v2.4.0 (talyaron/mithril.js fork)
+
+This release is published from the [talyaron/mithril.js](https://github.com/talyaron/mithril.js) fork. It is v2.3.8 plus the changes that were merged upstream afterwards but never released, and the fixes below.
+
+### Minor Changes
+
+#### Rendering keeps going when a component throws
+
+An error thrown by a component's `view`, initialization or `onbeforeupdate` no longer aborts the render half way. The rest of the tree is rendered, the failing component keeps its last output (or renders nothing if it failed on creation), and the first error is thrown once the pass is complete. Other errors from the same pass go to `console.error`. This fixes orphaned and duplicated DOM nodes after an error (#2645, #1937) and keyed lists that kept throwing afterwards.
+
+#### Streams update once per upstream update
+
+`Stream.combine`, `Stream.merge` and `Stream.lift` run once per update instead of once per changed source, and never see a mix of old and new values (#2623). `Stream.SKIP` no longer leaves a stream stuck in its "changing" state. A `.map()` callback that updates its own source is called again for the new value (#2643).
+
+### Patch Changes
+
+- router: a stale `onmatch` rejection no longer redirects a newer navigation to the default route.
+- router: `m.route.set` no longer modifies the `options` object it is given.
+- `m.buildPathname` and `m.parsePathname` handle a `?` inside the `#fragment`.
+- `m.parseQueryString` keeps values that contain `=`, such as `token=abc==`.
+- `m.request` treats `serialize: JSON.stringify` as JSON and sets the `Content-Type` header.
+- From upstream, unreleased there: the router's path decoding is back to its v2.3.7 behavior (#3064), `nextSibling` fixes in the keyed diff (#3059), and non-string XHR error responses are stringified (#3077).
+
 # Release v2.3.8
 
 ### Patch Changes

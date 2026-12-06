@@ -7,6 +7,8 @@
 [![Donate at OpenCollective](https://img.shields.io/opencollective/all/mithriljs.svg?colorB=brightgreen)](https://opencollective.com/mithriljs) &nbsp;
 [![Zulip, join chat](https://img.shields.io/badge/zulip-join_chat-brightgreen.svg)](https://mithril.zulipchat.com/)
 
+> **This is a fork.** [talyaron/mithril.js](https://github.com/talyaron/mithril.js) is Mithril.js v2 with bug fixes that are not in an upstream release. The API is unchanged. See the [list of changes](docs/recent-changes.md), and [Installing this fork](#installing-this-fork) below.
+
 - [What is Mithril.js?](#what-is-mithriljs)
 - [Installation](#installation)
 - [Documentation](#documentation)
@@ -15,13 +17,25 @@
 
 ## What is Mithril.js?
 
-A modern client-side JavaScript framework for building Single Page Applications. It's small (<!-- size -->8.93 KB<!-- /size --> gzipped), fast and provides routing and XHR utilities out of the box.
+A modern client-side JavaScript framework for building Single Page Applications. It's small (<!-- size -->9.15 KB<!-- /size --> gzipped), fast and provides routing and XHR utilities out of the box.
 
 Mithril.js is used by companies like Vimeo and Nike, and open source platforms like Lichess 👍.
 
 Mithril.js supports Firefox ESR, and the last two versions of Firefox, Edge, Safari, and Chrome. No polyfills required. 👌
 
+## Installing this fork
+
+Straight from GitHub, pinned to a release tag:
+
+```bash
+npm install github:talyaron/mithril.js#v2.4.0-fork
+```
+
+The package is still named `mithril`, so `import m from "mithril"`, `mithril/stream` and `@types/mithril` work as usual.
+
 ## Installation
+
+The instructions below are for the upstream package.
 
 ### CDN
 

@@ -170,6 +170,7 @@ var _14 = function() {
 	}
 	var currentRedraw
 	var currentRender
+	var currentErrors
 	function getDocument(dom) {
 		return dom.ownerDocument;
 	}
@@ -283,28 +284,57 @@ var _14 = function() {
 			}
 		}
 	}
+	// A component instance whose initialization failed is replaced by an inert one:
+	// it renders nothing and is never re-initialized (see #1311), but the rest of
+	// the tree keeps working and it can still be updated and removed safely.
+	function inertView() {}
+	function disableComponent(vnode3) {
+		vnode3.state = {view: inertView}
+		vnode3.instance = undefined
+	}
+	// Errors thrown by a component are collected here so the render pass can finish
+	// and leave the vnode tree in sync with the DOM. They are rethrown at the end of
+	// `render()`.
+	function deferError(e) {
+		if (currentErrors == null) currentErrors = [e]
+		else currentErrors.push(e)
+	}
 	function initComponent(vnode3, hooks) {
 		var sentinel
-		if (typeof vnode3.tag.view === "function") {
+		var isObject = typeof vnode3.tag.view === "function"
+		if (isObject) {
 			vnode3.state = Object.create(vnode3.tag)
 			sentinel = vnode3.state.view
 			if (sentinel.$$reentrantLock$$ != null) return
-			sentinel.$$reentrantLock$$ = true
 		} else {
-			vnode3.state = void 0
 			sentinel = vnode3.tag
-			if (sentinel.$$reentrantLock$$ != null) return
-			sentinel.$$reentrantLock$$ = true
-			vnode3.state = (vnode3.tag.prototype != null && typeof vnode3.tag.prototype.view === "function") ? new vnode3.tag(vnode3) : vnode3.tag(vnode3)
+			// There is no state to fall back to here, so make it inert instead of
+			// leaving `vnode.state` undefined.
+			if (sentinel.$$reentrantLock$$ != null) return disableComponent(vnode3)
 		}
-		initLifecycle(vnode3.state, vnode3, hooks)
-		if (vnode3.attrs != null) initLifecycle(vnode3.attrs, vnode3, hooks)
-		vnode3.instance = Vnode.normalize(callHook.call(vnode3.state.view, vnode3))
-		if (vnode3.instance === vnode3) throw Error("A view cannot return the vnode it received as argument")
-		sentinel.$$reentrantLock$$ = null
+		sentinel.$$reentrantLock$$ = true
+		try {
+			if (!isObject) {
+				vnode3.state = (vnode3.tag.prototype != null && typeof vnode3.tag.prototype.view === "function") ? new vnode3.tag(vnode3) : vnode3.tag(vnode3)
+			}
+			initLifecycle(vnode3.state, vnode3, hooks)
+			if (vnode3.attrs != null) initLifecycle(vnode3.attrs, vnode3, hooks)
+			vnode3.instance = Vnode.normalize(callHook.call(vnode3.state.view, vnode3))
+			if (vnode3.instance === vnode3) throw Error("A view cannot return the vnode it received as argument")
+		} finally {
+			sentinel.$$reentrantLock$$ = null
+		}
 	}
 	function createComponent(parent, vnode3, hooks, ns, nextSibling) {
-		initComponent(vnode3, hooks)
+		var hooksLength = hooks.length
+		try {
+			initComponent(vnode3, hooks)
+		} catch (e) {
+			// Drop the `oncreate` hooks this component queued before it failed.
+			hooks.length = hooksLength
+			disableComponent(vnode3)
+			deferError(e)
+		}
 		if (vnode3.instance != null) {
 			createNode(parent, vnode3.instance, hooks, ns, nextSibling)
 			vnode3.dom = vnode3.instance.dom
@@ -415,32 +445,32 @@ var _14 = function() {
 		else {
 			var isOldKeyed = old[0] != null && old[0].key != null
 			var isKeyed = vnodes[0] != null && vnodes[0].key != null
-			var start = 0, oldStart = 0
-			if (!isOldKeyed) while (oldStart < old.length && old[oldStart] == null) oldStart++
-			if (!isKeyed) while (start < vnodes.length && vnodes[start] == null) start++
+			var start = 0, oldStart = 0, o, v
 			if (isOldKeyed !== isKeyed) {
-				removeNodes(parent, old, oldStart, old.length)
-				createNodes(parent, vnodes, start, vnodes.length, hooks, nextSibling, ns)
+				removeNodes(parent, old, 0, old.length)
+				createNodes(parent, vnodes, 0, vnodes.length, hooks, nextSibling, ns)
 			} else if (!isKeyed) {
 				// Don't index past the end of either list (causes deopts).
 				var commonLength = old.length < vnodes.length ? old.length : vnodes.length
 				// Rewind if necessary to the first non-null index on either side.
 				// We could alternatively either explicitly create or remove nodes when `start !== oldStart`
 				// but that would be optimizing for sparse lists which are more rare than dense ones.
+				while (oldStart < old.length && old[oldStart] == null) oldStart++
+				while (start < vnodes.length && vnodes[start] == null) start++
 				start = start < oldStart ? start : oldStart
 				for (; start < commonLength; start++) {
 					o = old[start]
 					v = vnodes[start]
 					if (o === v || o == null && v == null) continue
-					else if (o == null) createNode(parent, v, hooks, ns, getNextSibling(old, start + 1, nextSibling))
+					else if (o == null) createNode(parent, v, hooks, ns, getNextSibling(old, start + 1, old.length, nextSibling))
 					else if (v == null) removeNode(parent, o)
-					else updateNode(parent, o, v, hooks, getNextSibling(old, start + 1, nextSibling), ns)
+					else updateNode(parent, o, v, hooks, getNextSibling(old, start + 1, old.length, nextSibling), ns)
 				}
 				if (old.length > commonLength) removeNodes(parent, old, start, old.length)
 				if (vnodes.length > commonLength) createNodes(parent, vnodes, start, vnodes.length, hooks, nextSibling, ns)
 			} else {
 				// keyed diff
-				var oldEnd = old.length - 1, end = vnodes.length - 1, map, o, v, oe, ve, topSibling
+				var oldEnd = old.length - 1, end = vnodes.length - 1, oe, ve, topSibling
 				// bottom-up
 				while (oldEnd >= oldStart && end >= start) {
 					oe = old[oldEnd]
@@ -456,13 +486,13 @@ var _14 = function() {
 					v = vnodes[start]
 					if (o.key !== v.key) break
 					oldStart++, start++
-					if (o !== v) updateNode(parent, o, v, hooks, getNextSibling(old, oldStart, nextSibling), ns)
+					if (o !== v) updateNode(parent, o, v, hooks, getNextSibling(old, oldStart, oldEnd + 1, nextSibling), ns)
 				}
 				// swaps and list reversals
 				while (oldEnd >= oldStart && end >= start) {
 					if (start === end) break
 					if (o.key !== ve.key || oe.key !== v.key) break
-					topSibling = getNextSibling(old, oldStart, nextSibling)
+					topSibling = getNextSibling(old, oldStart, oldEnd, nextSibling)
 					moveDOM(parent, oe, topSibling)
 					if (oe !== v) updateNode(parent, oe, v, hooks, topSibling, ns)
 					if (++start <= --end) moveDOM(parent, o, nextSibling)
@@ -487,45 +517,51 @@ var _14 = function() {
 				else if (oldStart > oldEnd) createNodes(parent, vnodes, start, end + 1, hooks, nextSibling, ns)
 				else {
 					// inspired by ivi https://github.com/ivijs/ivi/ by Boris Kaul
-					var originalNextSibling = nextSibling, vnodesLength = end - start + 1, oldIndices = new Array(vnodesLength), li=0, i=0, pos = 2147483647, matched = 0, map, lisIndices
-					for (i = 0; i < vnodesLength; i++) oldIndices[i] = -1
-					for (i = end; i >= start; i--) {
-						if (map == null) map = getKeyMap(old, oldStart, oldEnd + 1)
-						ve = vnodes[i]
-						var oldIndex = map[ve.key]
-						if (oldIndex != null) {
-							pos = (oldIndex < pos) ? oldIndex : -1 // becomes -1 if nodes were re-ordered
-							oldIndices[i-start] = oldIndex
-							oe = old[oldIndex]
-							old[oldIndex] = null
+					var originalNextSibling = nextSibling, pos = 2147483647, matched = 0
+					var oldIndices = new Array(end - start + 1).fill(-1)
+					var map = Object.create(null)
+					for (var i = start; i <= end; i++) map[vnodes[i].key] = i
+					for (var i = oldEnd; i >= oldStart; i--) {
+						oe = old[i]
+						var newIndex = map[oe.key]
+						if (newIndex != null) {
+							pos = (newIndex < pos) ? newIndex : -1 // becomes -1 if nodes were re-ordered
+							oldIndices[newIndex-start] = i
+							ve = vnodes[newIndex]
 							if (oe !== ve) updateNode(parent, oe, ve, hooks, nextSibling, ns)
 							if (ve.dom != null) nextSibling = ve.dom
 							matched++
 						}
 					}
 					nextSibling = originalNextSibling
-					if (matched !== oldEnd - oldStart + 1) removeNodes(parent, old, oldStart, oldEnd + 1)
+					// Remove the old nodes that have no match in the new list. The old list
+					// is left untouched, so it is still usable if something throws mid-diff.
+					if (matched !== oldEnd - oldStart + 1) {
+						for (var i = oldStart; i <= oldEnd; i++) {
+							if (map[old[i].key] == null) removeNode(parent, old[i])
+						}
+					}
 					if (matched === 0) createNodes(parent, vnodes, start, end + 1, hooks, nextSibling, ns)
 					else {
 						if (pos === -1) {
 							// the indices of the indices of the items that are part of the
 							// longest increasing subsequence in the oldIndices list
-							lisIndices = makeLisIndices(oldIndices)
-							li = lisIndices.length - 1
-							for (i = end; i >= start; i--) {
-								v = vnodes[i]
-								if (oldIndices[i-start] === -1) createNode(parent, v, hooks, ns, nextSibling)
+							var lisIndices = makeLisIndices(oldIndices)
+							var li = lisIndices.length - 1
+							for (var i = end; i >= start; i--) {
+								ve = vnodes[i]
+								if (oldIndices[i-start] === -1) createNode(parent, ve, hooks, ns, nextSibling)
 								else {
 									if (lisIndices[li] === i - start) li--
-									else moveDOM(parent, v, nextSibling)
+									else moveDOM(parent, ve, nextSibling)
 								}
-								if (v.dom != null) nextSibling = vnodes[i].dom
+								if (ve.dom != null) nextSibling = ve.dom
 							}
 						} else {
-							for (i = end; i >= start; i--) {
-								v = vnodes[i]
-								if (oldIndices[i-start] === -1) createNode(parent, v, hooks, ns, nextSibling)
-								if (v.dom != null) nextSibling = vnodes[i].dom
+							for (var i = end; i >= start; i--) {
+								ve = vnodes[i]
+								if (oldIndices[i-start] === -1) createNode(parent, ve, hooks, ns, nextSibling)
+								if (ve.dom != null) nextSibling = ve.dom
 							}
 						}
 					}
@@ -538,8 +574,8 @@ var _14 = function() {
 		if (oldTag === tag && old.is === vnode3.is) {
 			vnode3.state = old.state
 			vnode3.events = old.events
-			if (shouldNotUpdate(vnode3, old)) return
 			if (typeof oldTag === "string") {
+				if (shouldNotUpdate(vnode3, old)) return
 				if (vnode3.attrs != null) {
 					updateLifecycle(vnode3.attrs, vnode3, hooks)
 				}
@@ -599,8 +635,21 @@ var _14 = function() {
 		}
 	}
 	function updateComponent(parent, old, vnode3, hooks, nextSibling, ns) {
-		vnode3.instance = Vnode.normalize(callHook.call(vnode3.state.view, vnode3))
-		if (vnode3.instance === vnode3) throw Error("A view cannot return the vnode it received as argument")
+		if (vnode3.state.view === inertView) {
+			vnode3.domSize = 0
+			return
+		}
+		try {
+			if (shouldNotUpdate(vnode3, old)) return
+			vnode3.instance = Vnode.normalize(callHook.call(vnode3.state.view, vnode3))
+			if (vnode3.instance === vnode3) throw Error("A view cannot return the vnode it received as argument")
+		} catch (e) {
+			// Keep what the component rendered last time, so the tree stays in sync
+			// with the DOM, and retry on the next render.
+			reuseOld(vnode3, old)
+			deferError(e)
+			return
+		}
 		updateLifecycle(vnode3.state, vnode3, hooks)
 		if (vnode3.attrs != null) updateLifecycle(vnode3.attrs, vnode3, hooks)
 		if (vnode3.instance != null) {
@@ -613,17 +662,6 @@ var _14 = function() {
 			if (old.instance != null) removeNode(parent, old.instance)
 			vnode3.domSize = 0
 		}
-	}
-	function getKeyMap(vnodes, start, end) {
-		var map = Object.create(null)
-		for (; start < end; start++) {
-			var vnode3 = vnodes[start]
-			if (vnode3 != null) {
-				var key = vnode3.key
-				if (key != null) map[key] = start
-			}
-		}
-		return map
 	}
 	// Lifted from ivi https://github.com/ivijs/ivi/
 	// takes a list of unique numbers (-1 is special and can
@@ -671,8 +709,8 @@ var _14 = function() {
 		lisTemp.length = 0
 		return result
 	}
-	function getNextSibling(vnodes, i, nextSibling) {
-		for (; i < vnodes.length; i++) {
+	function getNextSibling(vnodes, i, end, nextSibling) {
+		for (; i < end; i++) {
 			if (vnodes[i] != null && vnodes[i].dom != null) return vnodes[i].dom
 		}
 		return nextSibling
@@ -987,6 +1025,10 @@ var _14 = function() {
 			}
 			return false
 		} while (false); // eslint-disable-line no-constant-condition
+		reuseOld(vnode3, old)
+		return true
+	}
+	function reuseOld(vnode3, old) {
 		vnode3.dom = old.dom
 		vnode3.domSize = old.domSize
 		vnode3.instance = old.instance
@@ -1000,7 +1042,6 @@ var _14 = function() {
 		vnode3.attrs = old.attrs
 		vnode3.children = old.children
 		vnode3.text = old.text
-		return true
 	}
 	var currentDOM
 	return function(dom, vnodes, redraw) {
@@ -1010,12 +1051,15 @@ var _14 = function() {
 		}
 		var prevRedraw = currentRedraw
 		var prevDOM = currentDOM
+		var prevErrors = currentErrors
 		var hooks = []
 		var active = activeElement(dom)
 		var namespace = dom.namespaceURI
+		var errors, completed = false
 		currentDOM = dom
 		currentRedraw = typeof redraw === "function" ? redraw : undefined
 		currentRender = {}
+		currentErrors = null
 		try {
 			// First time rendering into a node clears it out
 			if (dom.vnodes == null) dom.textContent = ""
@@ -1025,10 +1069,20 @@ var _14 = function() {
 			// `document.activeElement` can return null: https://html.spec.whatwg.org/multipage/interaction.html#dom-document-activeelement
 			if (active != null && activeElement(dom) !== active && typeof active.focus === "function") active.focus()
 			for (var i = 0; i < hooks.length; i++) hooks[i]()
+			completed = true
 		} finally {
+			errors = currentErrors
+			currentErrors = prevErrors
 			currentRedraw = prevRedraw
 			currentDOM = prevDOM
+			// Only one error can be thrown. Report the others, so none is silently lost.
+			if (errors != null) {
+				for (var j = completed ? 1 : 0; j < errors.length; j++) console.error(errors[j])
+			}
 		}
+		// The tree is in sync with the DOM at this point, so it is safe to surface
+		// the first error a component threw during this pass.
+		if (errors != null) throw errors[0]
 	}
 }
 var render = _14()
@@ -1074,22 +1128,22 @@ var mountRedraw = _21(render, typeof requestAnimationFrame !== "undefined" ? req
 var buildQueryString = function(object) {
 	if (Object.prototype.toString.call(object) !== "[object Object]") return ""
 	var args = []
-	for (var key2 in object) {
-		destructure(key2, object[key2])
+	for (var key in object) {
+		destructure(key, object[key])
 	}
 	return args.join("&")
-	function destructure(key2, value1) {
+	function destructure(key, value1) {
 		if (Array.isArray(value1)) {
 			for (var i = 0; i < value1.length; i++) {
-				destructure(key2 + "[" + i + "]", value1[i])
+				destructure(key + "[" + i + "]", value1[i])
 			}
 		}
 		else if (Object.prototype.toString.call(value1) === "[object Object]") {
 			for (var i in value1) {
-				destructure(key2 + "[" + i + "]", value1[i])
+				destructure(key + "[" + i + "]", value1[i])
 			}
 		}
-		else args.push(encodeURIComponent(key2) + (value1 != null && value1 !== "" ? "=" + encodeURIComponent(value1) : ""))
+		else args.push(encodeURIComponent(key) + (value1 != null && value1 !== "" ? "=" + encodeURIComponent(value1) : ""))
 	}
 }
 // Returns `path` from `template` + `params`
@@ -1101,21 +1155,24 @@ var buildPathname = function(template, params) {
 	var queryIndex = template.indexOf("?")
 	var hashIndex = template.indexOf("#")
 	var queryEnd = hashIndex < 0 ? template.length : hashIndex
+	// A `?` after the `#` belongs to the fragment, it doesn't start a query string.
+	if (queryIndex > queryEnd) queryIndex = -1
 	var pathEnd = queryIndex < 0 ? queryEnd : queryIndex
 	var path = template.slice(0, pathEnd)
 	var query = {}
 	Object.assign(query, params)
-	var resolved = path.replace(/:([^\/\.-]+)(\.{3})?/g, function(m3, key1, variadic) {
-		delete query[key1]
+	var resolved = path.replace(/:([^\/\.-]+)(\.{3})?/g, function(m3, key, variadic) {
+		delete query[key]
 		// If no such parameter exists, don't interpolate it.
-		if (params[key1] == null) return m3
+		if (params[key] == null) return m3
 		// Escape normal parameters, but not variadic ones.
-		return variadic ? params[key1] : encodeURIComponent(String(params[key1]))
+		return variadic ? params[key] : encodeURIComponent(String(params[key]))
 	})
 	// In case the template substitution adds new query/hash parameters.
 	var newQueryIndex = resolved.indexOf("?")
 	var newHashIndex = resolved.indexOf("#")
 	var newQueryEnd = newHashIndex < 0 ? resolved.length : newHashIndex
+	if (newQueryIndex > newQueryEnd) newQueryIndex = -1
 	var newPathEnd = newQueryIndex < 0 ? newQueryEnd : newQueryIndex
 	var result0 = resolved.slice(0, newPathEnd)
 	if (queryIndex >= 0) result0 += template.slice(queryIndex, queryEnd)
@@ -1135,7 +1192,7 @@ var _25 = function($window, oncompletion) {
 			url = buildPathname(url, args.params)
 			var method = args.method != null ? args.method.toUpperCase() : "GET"
 			var body = args.body
-			var assumeJSON = (args.serialize == null || args.serialize === JSON.serialize) && !(body instanceof $window.FormData || body instanceof $window.URLSearchParams)
+			var assumeJSON = (args.serialize == null || args.serialize === JSON.stringify) && !(body instanceof $window.FormData || body instanceof $window.URLSearchParams)
 			var responseType = args.responseType || (typeof args.extract === "function" ? "" : "json")
 			var xhr = new $window.XMLHttpRequest(), aborted = false, isTimeout = false
 			var original0 = xhr, replacedAbort
@@ -1154,9 +1211,9 @@ var _25 = function($window, oncompletion) {
 			if (args.withCredentials) xhr.withCredentials = args.withCredentials
 			if (args.timeout) xhr.timeout = args.timeout
 			xhr.responseType = responseType
-			for (var key0 in args.headers) {
-				if (hasOwn.call(args.headers, key0)) {
-					xhr.setRequestHeader(key0, args.headers[key0])
+			for (var key in args.headers) {
+				if (hasOwn.call(args.headers, key)) {
+					xhr.setRequestHeader(key, args.headers[key])
 				}
 			}
 			xhr.onreadystatechange = function(ev) {
@@ -1208,6 +1265,12 @@ var _25 = function($window, oncompletion) {
 							var completeErrorResponse = function() {
 								try { message = ev.target.responseText }
 								catch (e) { message = response }
+								// Error() stringifies non-strings poorly (e.g. [object Object]);
+								// responseText is also unavailable for responseType json/arraybuffer/etc.
+								if (typeof message !== "string") {
+									try { message = JSON.stringify(message) }
+									catch (stringifyError) { message = String(message) }
+								}
 								var error = new Error(message)
 								error.code = ev.target.status
 								error.response = response
@@ -1259,8 +1322,8 @@ var _25 = function($window, oncompletion) {
 	PromiseProxy.prototype = Promise.prototype
 	PromiseProxy.__proto__ = Promise // eslint-disable-line no-proto
 	function hasHeader(args, name) {
-		for (var key0 in args.headers) {
-			if (hasOwn.call(args.headers, key0) && key0.toLowerCase() === name) return true
+		for (var key in args.headers) {
+			if (hasOwn.call(args.headers, key) && key.toLowerCase() === name) return true
 		}
 		return false
 	}
@@ -1336,23 +1399,26 @@ var parseQueryString = function(string) {
 	if (string.charAt(0) === "?") string = string.slice(1)
 	var entries = string.split("&"), counters = {}, data0 = {}
 	for (var i = 0; i < entries.length; i++) {
-		var entry = entries[i].split("=")
-		var key4 = decodeURIComponentSafe(entry[0])
-		var value2 = entry.length === 2 ? decodeURIComponentSafe(entry[1]) : ""
+		// Only the first `=` separates the key from the value. The value may
+		// contain more of them, e.g. base64 padding or a nested URL.
+		var entry = entries[i]
+		var separator = entry.indexOf("=")
+		var key = decodeURIComponentSafe(separator < 0 ? entry : entry.slice(0, separator))
+		var value2 = separator < 0 ? "" : decodeURIComponentSafe(entry.slice(separator + 1))
 		if (value2 === "true") value2 = true
 		else if (value2 === "false") value2 = false
-		var levels = key4.split(/\]\[?|\[/)
+		var levels = key.split(/\]\[?|\[/)
 		var cursor = data0
-		if (key4.indexOf("[") > -1) levels.pop()
+		if (key.indexOf("[") > -1) levels.pop()
 		for (var j0 = 0; j0 < levels.length; j0++) {
 			var level = levels[j0], nextLevel = levels[j0 + 1]
 			var isNumber = nextLevel == "" || !isNaN(parseInt(nextLevel, 10))
 			if (level === "") {
-				var key4 = levels.slice(0, j0).join()
-				if (counters[key4] == null) {
-					counters[key4] = Array.isArray(cursor) ? cursor.length : 0
+				var key = levels.slice(0, j0).join()
+				if (counters[key] == null) {
+					counters[key] = Array.isArray(cursor) ? cursor.length : 0
 				}
-				level = counters[key4]++
+				level = counters[key]++
 			}
 			// Disallow direct prototype pollution
 			else if (level === "__proto__") break
@@ -1374,6 +1440,8 @@ var parsePathname = function(url) {
 	var queryIndex0 = url.indexOf("?")
 	var hashIndex0 = url.indexOf("#")
 	var queryEnd0 = hashIndex0 < 0 ? url.length : hashIndex0
+	// A `?` after the `#` belongs to the fragment, it doesn't start a query string.
+	if (queryIndex0 > queryEnd0) queryIndex0 = -1
 	var pathEnd0 = queryIndex0 < 0 ? queryEnd0 : queryIndex0
 	var path1 = url.slice(0, pathEnd0).replace(/\/{2,}/g, "/")
 	if (!path1) path1 = "/"
@@ -1402,9 +1470,9 @@ var compileTemplate = function(template) {
 		// don't also accidentally escape `-` and make it harder to detect it to
 		// ban it from template parameters.
 		/:([^\/.-]+)(\.{3}|\.(?!\.)|-)?|[\\^$*+.()|\[\]{}]/g,
-		function(m4, key5, extra) {
-			if (key5 == null) return "\\" + m4
-			keys.push({k: key5, r: extra === "..."})
+		function(m4, key0, extra) {
+			if (key0 == null) return "\\" + m4
+			keys.push({k: key0, r: extra === "..."})
 			if (extra === "...") return "(.*)"
 			if (extra === ".") return "([^/]+)\\."
 			return "([^/]+)" + (extra || "")
@@ -1421,7 +1489,7 @@ var compileTemplate = function(template) {
 		var values = regexp.exec(data1.path)
 		if (values == null) return false
 		for (var i = 0; i < keys.length; i++) {
-			data1.params[keys[i].k] = keys[i].r ? values[i + 1] : decodeURIComponent(values[i + 1])
+			data1.params[keys[i].k] = keys[i].r ? values[i + 1] : decodeURIComponentSafe(values[i + 1])
 		}
 		return true
 	}
@@ -1452,15 +1520,15 @@ var magic = /^(?:key|oninit|oncreate|onbeforeupdate|onupdate|onbeforeremove|onre
 var censor = function(attrs7, extras) {
 	var result2 = {}
 	if (extras != null) {
-		for (var key6 in attrs7) {
-			if (hasOwn.call(attrs7, key6) && !magic.test(key6) && extras.indexOf(key6) < 0) {
-				result2[key6] = attrs7[key6]
+		for (var key1 in attrs7) {
+			if (hasOwn.call(attrs7, key1) && !magic.test(key1) && extras.indexOf(key1) < 0) {
+				result2[key1] = attrs7[key1]
 			}
 		}
 	} else {
-		for (var key6 in attrs7) {
-			if (hasOwn.call(attrs7, key6) && !magic.test(key6)) {
-				result2[key6] = attrs7[key6]
+		for (var key1 in attrs7) {
+			if (hasOwn.call(attrs7, key1) && !magic.test(key1)) {
+				result2[key1] = attrs7[key1]
 			}
 		}
 	}
@@ -1501,7 +1569,12 @@ var _31 = function($window, mountRedraw0) {
 				if (prefix[0] !== "/") prefix = "/" + prefix
 			}
 		}
-		var path0 = decodeURIComponentSafe(prefix).slice(route.prefix.length)
+		// This seemingly useless `.concat()` speeds up the tests quite a bit,
+		// since the representation is consistently a relatively poorly
+		// optimized cons string.
+		var path0 = prefix.concat()
+			.replace(/(?:%[a-f89][a-f0-9])+/gim, decodeURIComponentSafe)
+			.slice(route.prefix.length)
 		var data = parsePathname(path0)
 		Object.assign(data.params, $window.history.state)
 		function reject(e) {
@@ -1536,7 +1609,12 @@ var _31 = function($window, mountRedraw0) {
 					else if (payload.onmatch) {
 						p.then(function () {
 							return payload.onmatch(data.params, path0, matchedRoute)
-						}).then(update, path0 === fallbackRoute ? null : reject)
+						}).then(update, path0 === fallbackRoute ? null : function (e) {
+							// Only the latest navigation may redirect to the fallback
+							// route. A stale rejection is still reported.
+							if (update === lastUpdate) reject(e)
+							else console.error(e)
+						})
 					}
 					else update(/* "div" */)
 					return
@@ -1584,17 +1662,16 @@ var _31 = function($window, mountRedraw0) {
 		resolveRoute()
 	}
 	route.set = function(path0, data, options) {
-		if (lastUpdate != null) {
-			options = options || {}
-			options.replace = true
-		}
+		// A navigation that interrupts a pending one replaces its history entry.
+		// Note: `options` belongs to the caller, so it must not be modified.
+		var replace = lastUpdate != null || options != null && options.replace
 		lastUpdate = null
 		path0 = buildPathname(path0, data)
 		if (ready) {
 			fireAsync()
 			var state = options ? options.state : null
 			var title = options ? options.title : null
-			if (options && options.replace) $window.history.replaceState(state, title, route.prefix + path0)
+			if (replace) $window.history.replaceState(state, title, route.prefix + path0)
 			else $window.history.pushState(state, title, route.prefix + path0)
 		}
 		else {
@@ -1670,8 +1747,8 @@ var _31 = function($window, mountRedraw0) {
 			return child0
 		},
 	}
-	route.param = function(key3) {
-		return attrs6 && key3 != null ? attrs6[key3] : attrs6
+	route.param = function(key) {
+		return attrs6 && key != null ? attrs6[key] : attrs6
 	}
 	return route
 }

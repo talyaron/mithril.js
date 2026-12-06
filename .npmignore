@@ -1,5 +1,9 @@
 # Development-specific files
+/.deploy.enc
 /.deploy.env
+/.github/
+/docs/
+/performance/
 /.editorconfig
 /.eslintrc.js
 /.eslintcache

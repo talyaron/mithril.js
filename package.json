@@ -1,12 +1,12 @@
 {
   "name": "mithril",
-  "version": "2.3.8",
+  "version": "2.4.0",
   "description": "A framework for building brilliant applications",
   "author": "Leo Horie",
   "license": "MIT",
   "unpkg": "mithril.min.js",
   "jsdelivr": "mithril.min.js",
-  "repository": "github:MithrilJS/mithril.js",
+  "repository": "github:talyaron/mithril.js",
   "scripts": {
     "watch": "run-p watch:**",
     "watch:js": "node scripts/bundler browser.js -output mithril.js -watch",
