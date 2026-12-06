@@ -7,6 +7,8 @@ module.exports = function(url) {
 	var queryIndex = url.indexOf("?")
 	var hashIndex = url.indexOf("#")
 	var queryEnd = hashIndex < 0 ? url.length : hashIndex
+	// A `?` after the `#` belongs to the fragment, it doesn't start a query string.
+	if (queryIndex > queryEnd) queryIndex = -1
 	var pathEnd = queryIndex < 0 ? queryEnd : queryIndex
 	var path = url.slice(0, pathEnd).replace(/\/{2,}/g, "/")
 

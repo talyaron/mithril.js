@@ -116,6 +116,20 @@ o.spec("parsePathname", function() {
 			params: {a: "1", b: "2"}
 		})
 	})
+	o("treats a question mark in the hash as part of the hash", function() {
+		var data = parsePathname("/route/foo#help?a=1")
+		o(data).deepEquals({
+			path: "/route/foo",
+			params: {}
+		})
+	})
+	o("parses query, ignores hash that contains a question mark", function() {
+		var data = parsePathname("/route/foo?a=1#help?b=2")
+		o(data).deepEquals({
+			path: "/route/foo",
+			params: {a: "1"}
+		})
+	})
 	o("doesn't comprehend protocols", function() {
 		var data = parsePathname("https://example.com/foo/bar")
 		o(data).deepEquals({

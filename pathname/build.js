@@ -11,6 +11,8 @@ module.exports = function(template, params) {
 	var queryIndex = template.indexOf("?")
 	var hashIndex = template.indexOf("#")
 	var queryEnd = hashIndex < 0 ? template.length : hashIndex
+	// A `?` after the `#` belongs to the fragment, it doesn't start a query string.
+	if (queryIndex > queryEnd) queryIndex = -1
 	var pathEnd = queryIndex < 0 ? queryEnd : queryIndex
 	var path = template.slice(0, pathEnd)
 	var query = {}
@@ -29,6 +31,7 @@ module.exports = function(template, params) {
 	var newQueryIndex = resolved.indexOf("?")
 	var newHashIndex = resolved.indexOf("#")
 	var newQueryEnd = newHashIndex < 0 ? resolved.length : newHashIndex
+	if (newQueryIndex > newQueryEnd) newQueryIndex = -1
 	var newPathEnd = newQueryIndex < 0 ? newQueryEnd : newQueryIndex
 	var result = resolved.slice(0, newPathEnd)
 

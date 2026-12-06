@@ -1203,6 +1203,113 @@ o.spec("route", function() {
 					})
 				})
 
+				o("a stale onmatch rejection does not redirect a newer route", function() {
+					var rejectSlow
+					var error = new Error("stale")
+					var errorSpy = console.error = o.spy()
+					var defaultView = o.spy()
+					var nextView = o.spy()
+
+					$window.location.href = prefix + "/slow"
+					route(root, "/default", {
+						"/default": {view: lock(defaultView)},
+						"/next": {view: lock(nextView)},
+						"/slow": {
+							onmatch: lock(function() {
+								return new Promise(function(_, reject) { rejectSlow = reject })
+							}),
+						},
+					})
+
+					return waitCycles(1).then(function() {
+						route.set("/next")
+						return waitCycles(2)
+					}).then(function() {
+						o(route.get()).equals("/next")
+						rejectSlow(error)
+						return waitCycles(3)
+					}).then(function() {
+						throttleMock.fire()
+						o(route.get()).equals("/next")
+						o(defaultView.callCount).equals(0)
+						o(nextView.callCount).equals(1)
+						o(errorSpy.callCount).equals(1)
+						o(errorSpy.args[0]).equals(error)
+					})
+				})
+
+				o("a stale onmatch rejection does not cancel a navigation that has not resolved yet", function() {
+					var rejectSlow
+					var errorSpy = console.error = o.spy()
+					var defaultView = o.spy()
+					var nextView = o.spy()
+
+					$window.location.href = prefix + "/slow"
+					route(root, "/default", {
+						"/default": {view: lock(defaultView)},
+						"/next": {
+							onmatch: lock(function() {
+								return waitCycles(2).then(function() { return {view: nextView} })
+							}),
+						},
+						"/slow": {
+							onmatch: lock(function() {
+								return new Promise(function(_, reject) { rejectSlow = reject })
+							}),
+						},
+					})
+
+					return waitCycles(1).then(function() {
+						// Reject right after navigating, before `/next` starts resolving.
+						route.set("/next")
+						rejectSlow(new Error("stale"))
+						return waitCycles(8)
+					}).then(function() {
+						throttleMock.fire()
+						o(route.get()).equals("/next")
+						o(defaultView.callCount).equals(0)
+						o(nextView.callCount).equals(1)
+						o(errorSpy.callCount).equals(1)
+					})
+				})
+
+				o("an onmatch rejection still redirects when the same route was requested again", function() {
+					var matchCount = 0
+					var errorSpy = console.error = o.spy()
+					var defaultView = o.spy()
+					var pending = []
+
+					$window.location.href = prefix + "/slow"
+					route(root, "/default", {
+						"/default": {view: lock(defaultView)},
+						"/slow": {
+							onmatch: lock(function() {
+								matchCount++
+								return new Promise(function(_, reject) { pending.push(reject) })
+							}),
+						},
+					})
+
+					return waitCycles(1).then(function() {
+						route.set("/slow")
+						return waitCycles(2)
+					}).then(function() {
+						o(matchCount).equals(2)
+						// The first request is stale, the second one is current.
+						pending[0](new Error("stale"))
+						return waitCycles(3)
+					}).then(function() {
+						o(defaultView.callCount).equals(0)
+						pending[1](new Error("current"))
+						return waitCycles(3)
+					}).then(function() {
+						throttleMock.fire()
+						o(route.get()).equals("/default")
+						o(defaultView.callCount).equals(1)
+						o(errorSpy.callCount).equals(2)
+					})
+				})
+
 				o("accepts RouteResolver without `render` method as payload", function() {
 					var matchCount = 0
 					var Component = {

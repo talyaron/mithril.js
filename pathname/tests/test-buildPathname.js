@@ -116,6 +116,26 @@ o.spec("buildPathname", function() {
 
 			o(string).equals(prefix + "/item/foo?a=1&b=2")
 		})
+		o("keeps a question mark in the fragment out of the query string", function() {
+			var string = buildPathname(prefix + "/orders#help?mode=full", {page: 3})
+
+			o(string).equals(prefix + "/orders?page=3#help?mode=full")
+		})
+		o("keeps a question mark in the fragment when there is a query string too", function() {
+			var string = buildPathname(prefix + "/orders?a=1#help?mode=full", {page: 3})
+
+			o(string).equals(prefix + "/orders?a=1&page=3#help?mode=full")
+		})
+		o("keeps a question mark in the fragment when there are no extra parameters", function() {
+			var string = buildPathname(prefix + "/orders/:id#help?mode=full", {id: 7})
+
+			o(string).equals(prefix + "/orders/7#help?mode=full")
+		})
+		o("keeps a question mark in a fragment added by a variadic parameter", function() {
+			var string = buildPathname(prefix + "/:rest...", {rest: "orders#help?mode=full", page: 3})
+
+			o(string).equals(prefix + "/orders?page=3#help?mode=full")
+		})
 	}
 	o.spec("absolute", function() { test("") })
 	o.spec("relative", function() { test("..") })
