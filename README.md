@@ -25,13 +25,19 @@ Mithril.js supports Firefox ESR, and the last two versions of Firefox, Edge, Saf
 
 ## Installing this fork
 
-Straight from GitHub, pinned to a release tag:
+From npm, under the name `mithril`:
 
 ```bash
-npm install github:talyaron/mithril.js#v2.4.0-fork
+npm install mithril@npm:@talyaron1/mithril
 ```
 
-The package is still named `mithril`, so `import m from "mithril"`, `mithril/stream` and `@types/mithril` work as usual.
+Installing it under that alias means `import m from "mithril"`, `mithril/stream` and `@types/mithril` work as usual, and other packages that depend on `mithril` get this fork too.
+
+Or straight from GitHub, pinned to a release tag:
+
+```bash
+npm install mithril@github:talyaron/mithril.js#v2.4.0-fork
+```
 
 ## Installation
 
