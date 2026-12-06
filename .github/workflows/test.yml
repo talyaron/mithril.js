@@ -1,7 +1,9 @@
 name: Test and maybe release
 
 on:
-  pull_request_target:
+  # Not `pull_request_target`: that one checks out the base branch, so the tests
+  # would run against `main` instead of the pull request's code.
+  pull_request:
     branches: [ main ]
   push:
     branches: [ main ]
@@ -14,12 +16,12 @@ jobs:
       test-node: true
       all-versions: true
     permissions:
-      actions: write
       contents: read
 
   publish-prerelease:
     needs: run-tests
-    if: ${{ github.event_name == 'push' }}
+    # Publishing needs the upstream repository's secrets, so skip it in forks.
+    if: ${{ github.event_name == 'push' && github.repository == 'MithrilJS/mithril.js' }}
     concurrency: prr:pre-release
     runs-on: ubuntu-latest
     steps:
