@@ -87,7 +87,7 @@ npm install @types/mithril --save-dev
 To install straight from this repository, pinned to a release tag:
 
 ```bash
-npm install mithril@github:talyaron/mithril.js#v2.4.0-fork
+npm install mithril@github:talyaron/mithril.js#v2.4.1-fork
 ```
 
 ### The upstream package

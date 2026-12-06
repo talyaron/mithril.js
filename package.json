@@ -1,6 +1,6 @@
 {
   "name": "@talyaron1/mithril",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "A framework for building brilliant applications (Mithril.js v2 with unreleased bug fixes)",
   "author": "Leo Horie",
   "license": "MIT",

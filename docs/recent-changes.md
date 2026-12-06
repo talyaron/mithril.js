@@ -1,4 +1,10 @@
 
+# Release v2.4.1 (talyaron/mithril.js fork)
+
+### Patch Changes
+
+- docs: the README explains how to install this fork from npm as `@talyaron1/mithril`. No code changes.
+
 # Release v2.4.0 (talyaron/mithril.js fork)
 
 This release is published from the [talyaron/mithril.js](https://github.com/talyaron/mithril.js) fork. It is v2.3.8 plus the changes that were merged upstream afterwards but never released, and the fixes below.
