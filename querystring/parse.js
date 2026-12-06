@@ -8,9 +8,12 @@ module.exports = function(string) {
 
 	var entries = string.split("&"), counters = {}, data = {}
 	for (var i = 0; i < entries.length; i++) {
-		var entry = entries[i].split("=")
-		var key = decodeURIComponentSafe(entry[0])
-		var value = entry.length === 2 ? decodeURIComponentSafe(entry[1]) : ""
+		// Only the first `=` separates the key from the value. The value may
+		// contain more of them, e.g. base64 padding or a nested URL.
+		var entry = entries[i]
+		var separator = entry.indexOf("=")
+		var key = decodeURIComponentSafe(separator < 0 ? entry : entry.slice(0, separator))
+		var value = separator < 0 ? "" : decodeURIComponentSafe(entry.slice(separator + 1))
 
 		if (value === "true") value = true
 		else if (value === "false") value = false

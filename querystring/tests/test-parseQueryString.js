@@ -98,6 +98,18 @@ o.spec("parseQueryString", function() {
 		var data = parseQueryString("a")
 		o(data).deepEquals({a: ""})
 	})
+	o("keeps equals signs in the value", function() {
+		var data = parseQueryString("token=abc==&next=/a?b=c&d=")
+		o(data).deepEquals({token: "abc==", next: "/a?b=c", d: ""})
+	})
+	o("keeps encoded equals signs in the key and the value", function() {
+		var data = parseQueryString("a%3Db=c%3Dd")
+		o(data).deepEquals({"a=b": "c=d"})
+	})
+	o("keeps equals signs in the value of a nested key", function() {
+		var data = parseQueryString("a[b]=c=d")
+		o(data).deepEquals({a: {b: "c=d"}})
+	})
 	o("prefers later values", function() {
 		var data = parseQueryString("a=1&b=2&a=3")
 		o(data).deepEquals({a: "3", b: "2"})
